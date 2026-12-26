@@ -36,6 +36,12 @@ resources: {}
 # -- Additional labels
 labels: {}
 
+# -- Restrict metrics ingress to pods in the selected Prometheus namespace.
+# Configure the namespace before enabling; verify that node health probes work with your CNI.
+networkPolicy:
+  enabled: false
+  prometheusNamespace: ""
+
 serviceMonitor:
   # -- Enable serviceMonitor CRD creation
   enabled: "true"
