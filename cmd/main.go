@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
-    "github.com/spscommerce/kube-ephemeral-storage-exporter/internal"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/spscommerce/kube-ephemeral-storage-exporter/internal"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
-
 )
 
 func main() {
@@ -57,12 +57,12 @@ func main() {
 	logger.Infof("Starting with configuration %#v", runtimeConfig)
 
 	// Building kubernetes clientset
-	config, _ := clientcmd.BuildConfigFromFlags("", runtimeConfig.KubeConfig)
+	config, err := clientcmd.BuildConfigFromFlags("", runtimeConfig.KubeConfig)
 	if err != nil {
 		logger.Fatalf("Unable to build config: %s", err)
 	}
 
-	clientset := kubernetes.NewForConfigOrDie(config)
+	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		logger.Fatalf("Unable to create kubernetes clientset: %s", err)
 	}
@@ -75,10 +75,17 @@ func main() {
 	// Starting goroutine with main logic
 	go internal.CreateNodeInformer(rootCtx, clientset, metrics, logger.Named("nodeInformer"), runtimeConfig)
 	// Set up http endpoints
-	http.Handle("/metrics", promhttp.Handler())
-	http.Handle("/up", http.HandlerFunc(internal.UpEndpointHandler))
-	if http.ListenAndServe(fmt.Sprintf(":%d", runtimeConfig.Port), nil) != nil {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("/up", http.HandlerFunc(internal.UpEndpointHandler))
+	server := &http.Server{
+		Addr:              fmt.Sprintf(":%d", runtimeConfig.Port),
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		logger.Fatalf("unable to listen port %d: %s", runtimeConfig.Port, err)
 	}
-
 }
